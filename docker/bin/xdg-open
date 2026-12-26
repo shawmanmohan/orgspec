@@ -1,0 +1,3 @@
+#!/bin/sh
+# The container has no browser: show the link so you can open it on your machine.
+{ printf '\nOpen this link in your browser:\n\n  %s\n\n' "$1" > /dev/tty; } 2>/dev/null

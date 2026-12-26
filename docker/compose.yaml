@@ -1,0 +1,24 @@
+# Runs OrgSpec on your own machine. Use docker/start.sh, or: docker compose -f docker/compose.yaml up -d
+name: orgspec
+services:
+  orgspec:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: orgspec:local
+    init: true
+    restart: unless-stopped
+    environment:
+      ORGSPEC_PORT: ${ORGSPEC_PORT:-47320}
+      ORGSPEC_DEMO: ${ORGSPEC_DEMO:-}
+      TZ: ${TZ:-UTC}
+    ports:
+      # Keep the 127.0.0.1 prefix: without it, other machines on your network could reach these ports.
+      - "127.0.0.1:${ORGSPEC_PORT:-47320}:${ORGSPEC_PORT:-47320}" # dashboard
+      - "127.0.0.1:${ORGSPEC_OAUTH_PORT:-47319}:47319" # sign-in redirect for `orgspec connect`
+    volumes:
+      - home:/home/orgspec
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  home:

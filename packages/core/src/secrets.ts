@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { type CommandRunner, runCommand } from './exec.js';
 import { writeFileAtomic } from './files.js';
 
-/** Secrets live in the OS keychain; nothing secret is written in plain files except the test-only file store. */
+/** Secrets live in the OS keychain; nothing secret is written in plain files except by the file store. */
 export interface KeyStore {
   readonly kind: 'macos-keychain' | 'secret-service' | 'file';
   get(service: string, account: string): Promise<string | undefined>;
@@ -51,7 +51,7 @@ export function secretService(run: CommandRunner = runCommand): KeyStore {
   };
 }
 
-/** For tests and CI only: a 0600 JSON file. */
+/** For tests, CI and the Docker image, which has no OS keychain: a 0600 JSON file. */
 export function fileKeyStore(file: string): KeyStore {
   const load = (): Record<string, string> => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
   const save = (data: Record<string, string>) => {

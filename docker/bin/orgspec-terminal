@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs the session OrgSpec last tried to open in a terminal window.
+if [ ! -e "$HOME/.orgspec-terminal" ]; then
+  echo 'No session is waiting. Start one from the dashboard first.' >&2
+  exit 1
+fi
+exec sh "$HOME/.orgspec-terminal"

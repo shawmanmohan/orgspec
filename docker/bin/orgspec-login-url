@@ -1,0 +1,17 @@
+#!/usr/bin/env node
+// Prints the dashboard's login link. With --check, only reports whether the dashboard answers.
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { homedir } = require('node:os');
+
+const home = process.env.ORGSPEC_HOME ?? join(homedir(), '.local/share/orgspec');
+(async () => {
+  const { port, token } = JSON.parse(readFileSync(join(home, 'daemon.json'), 'utf8'));
+  const base = `http://127.0.0.1:${port}`;
+  const r = await fetch(`${base}/api/status`, { headers: { authorization: `Bearer ${token}` } });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (process.argv[2] !== '--check') console.log(`${base}/login?token=${token}`);
+})().catch((e) => {
+  console.error(`OrgSpec is not answering: ${e.message}`);
+  process.exit(1);
+});

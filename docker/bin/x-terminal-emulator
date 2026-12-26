@@ -1,0 +1,3 @@
+#!/bin/sh
+# The container has no terminal windows: remember the session (called as `-e <script>`) for orgspec-terminal.
+ln -sfn "$2" "$HOME/.orgspec-terminal"
