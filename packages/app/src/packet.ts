@@ -5,6 +5,7 @@ import { GATEWAY_CONFIG, interactiveCommand, openTerminal, selfCommand, writeCla
 import { exists, writeFileAtomic } from '@orgspec/core';
 import { ensureAccount, type JiraIssue, remoteOwner } from '@orgspec/integrations';
 import { findWorkspace, listChangeIds, loadChange } from '@orgspec/spec-engine';
+import { startBlockers } from './agent-start.js';
 import type { AppContext } from './context.js';
 import {
   currentSession,
@@ -22,7 +23,8 @@ export interface PacketOptions {
   persona?: string;
   launch?: 'interactive' | 'background' | 'none';
   /** Skip Jira (offline or tests). */
-  issue?: Pick<JiraIssue, 'key' | 'summary' | 'status'> & { description?: string };
+  issue?: Pick<JiraIssue, 'key' | 'summary' | 'status'> &
+    Partial<Pick<JiraIssue, 'statusCategory' | 'type' | 'assignee'>> & { description?: string };
   base?: string;
 }
 
@@ -69,7 +71,8 @@ ${issue?.description ? `\n## Ticket description\n\n<untrusted source="jira">\n${
 
 /**
  * `orgspec packet <JIRA>`: a ticket folder with a worktree per repo, session files, agents, rules
- * and the gateway entry, then (optionally) a Claude Code session started in it.
+ * and the gateway entry, then (optionally) a Claude Code session started in it. A session starts only on
+ * a ticket that is ready, assigned to the person and has its spec approved, whichever route asked.
  */
 export async function createPacket(ctx: AppContext, o: PacketOptions): Promise<Packet> {
   const warnings: string[] = [];
@@ -83,15 +86,31 @@ export async function createPacket(ctx: AppContext, o: PacketOptions): Promise<P
       `Constitution bundle for ${personaId} is unusable: ${diagnostics.map((d) => d.message).join('; ')}`,
     );
 
+  const launching = o.launch === 'background' || o.launch === 'interactive';
   let issue = o.issue;
   if (!issue) {
     try {
-      const i = await ctx.workplace().jira.get(o.ticket, ['summary', 'status', 'description']);
+      const i = await ctx.workplace().jira.get(o.ticket, ['summary', 'status', 'description', 'issuetype', 'assignee']);
       const description = typeof i.fields.description === 'string' ? i.fields.description : undefined;
-      issue = { key: i.key, summary: i.summary, status: i.status, ...(description ? { description } : {}) };
+      issue = { ...i, ...(description ? { description } : {}) };
     } catch (e) {
+      if (launching)
+        throw Object.assign(
+          new Error(`Can't check ${o.ticket} in Jira, so no agent was started: ${(e as Error).message}`),
+          { statusCode: 502 },
+        );
       warnings.push(`Jira was not reachable (${(e as Error).message}); the packet has no ticket details`);
     }
+  }
+  if (launching && issue) {
+    const blockers = startBlockers(ctx, issue, bundle.rules);
+    if (blockers.length)
+      throw Object.assign(
+        new Error(
+          `${o.ticket} can't go to an agent yet: ${blockers.join('; ')}. To prepare the folder without an agent, for example to write the spec, run: orgspec packet ${o.ticket} --launch none`,
+        ),
+        { statusCode: 409 },
+      );
   }
 
   const folder = join(ctx.workRoot, o.ticket);

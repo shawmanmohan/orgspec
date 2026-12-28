@@ -185,6 +185,8 @@ If OrgSpec already runs on this machine, its ports are taken. Set other ones: `O
 
    This creates `~/orgspec-tickets/PAY-123/` with a worktree for each repository, the session files, the agents and rules, and the gateway config. It then opens Claude Code there. Use `--launch background` to start a background session that you follow from **My agents**.
 
+   Claude Code starts only when the ticket is ready or in progress, is assigned to you, and has an approved spec if it needs one. To write the spec first, use `--launch none`: it prepares the folder without starting an agent.
+
    The first time, trust the ticket root once by running `claude` in `~/orgspec-tickets`. Background sessions in every ticket folder under it can then start.
 
 ---
@@ -206,6 +208,8 @@ constants: { cloudId: demo-cloud }
 ```
 
 The example config is in the installed package under `examples/orgspec-config`. You can find the package folder with `npm root -g`.
+
+To open admin mode in the demo, also set `processOwnerTeam: "*"` in the scratch copy's `roles.yaml`. This lets everyone in, so never use it for real.
 
 Set your identity to `you@acme.io` with Slack ID `U00YOU`, then sync each source:
 
@@ -322,6 +326,7 @@ What each screen does:
 - **Task breakdown:** drafts epics and stories from an approved PRD. Each item goes to the right team's Jira project, duplicates are detected, and the items are created with blocked-by links.
 - **Team & 1:1s, 1:1 prep and My 1:1 evidence:**
   - Briefs come from Jira, pull requests, allowlisted work channels and the career framework.
+  - Leave, health, family and contact details are removed before the brief is written and again from the result.
   - Notes are stored encrypted on your machine.
   - When a report moves teams, the manager's access ends on the move date, and the former manager's briefs, notes and agreed actions about that person are deleted from their machine.
 - **Check against the spec (ticket page, `orgspec verify`):** before you open or update a PR, a `claude -p` verifier judges the branch diff against each scenario the change adds or modifies, and gives you a Markdown section for the PR description. It is advisory; only the deterministic trace in `orgspec check` can block a merge.
@@ -378,8 +383,8 @@ The organisation's admins keep one git repository. [`examples/orgspec-config`](e
 | `integrations.yaml` | MCP servers (stdio or http, OAuth), constants, overrides of the logical operations each tool maps to, and the egress allowlist |
 | `sync.yaml` | Polling intervals for each source |
 | `zen.yaml` | Zen mode limits: maximum length, focus priority order, the "waiting on you" threshold and extra break-through reminder kinds |
-| `jira.yaml` | Gate field IDs, the PRD label and the mapping from teams to projects |
-| `roles.yaml` | Who may approve which artifacts, by tier |
+| `jira.yaml` | Gate field IDs, the statuses an agent can start from (`readyStatuses`), the PRD label and the mapping from teams to projects |
+| `roles.yaml` | Who may approve which artifacts, by tier, and the GitHub team that can use admin mode (`processOwnerTeam`, as `org/team`) |
 | `people.yaml` | Team leads, allowlisted evidence channels and HR as the source of reporting lines |
 | `waivers/*.yaml` | Time-limited exceptions |
 | `policies/*.cedar` | Extra Cedar policies the gateway enforces |
@@ -400,7 +405,7 @@ operations:
 
 `orgspec connect` and `orgspec doctor` run the same check. The defaults follow the Atlassian Rovo MCP server's v2 tool names. Use `https://mcp.atlassian.com/v2/mcp?tools=all`, the flat tool list that Atlassian recommends for gateways. Atlassian publishes tool names but not argument schemas, so run the check once with a real sign-in.
 
-**Compiling the constitution** is done in Admin mode, or from the CLI:
+**Compiling the constitution** is done in Admin mode, or from the CLI. Both are only for members of `processOwnerTeam`, checked through `gh`, and stay closed until it is set. `admin check` and `admin eval` only read files, so anyone and your CI can run them.
 
 ```bash
 orgspec admin compile
@@ -430,7 +435,9 @@ Your organisation's CI runs OrgSpec on each pull request and after each merge. [
 
 - `orgspec-archive.sh`: after a merge, archives completed changes into the main specs.
 
-OrgSpec reads CI results back through the CI system's MCP server. Those results feed the ticket page, the gate fields and the reminders.
+OrgSpec reads CI results back through the CI system's MCP server. Those results feed the ticket page and the reminders.
+
+If a Jira gate checks the CI result, have your CI write that field itself. OrgSpec never writes it, so nobody's machine can report a passing check.
 
 ---
 

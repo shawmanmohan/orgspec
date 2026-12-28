@@ -1,5 +1,6 @@
 export * from './admin.js';
 export * from './admin-ops.js';
+export * from './agent-start.js';
 export * from './approvals.js';
 export * from './breakdown.js';
 export * from './check.js';
@@ -17,8 +18,10 @@ export * from './jobs.js';
 export * from './oneonone.js';
 export * from './packet.js';
 export * from './prd.js';
+export * from './process-owner.js';
 export * from './programs.js';
 export * from './prs.js';
+export * from './redact.js';
 export * from './reminder-rules.js';
 export * from './reminders.js';
 export * from './reviews.js';

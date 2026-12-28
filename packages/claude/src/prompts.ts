@@ -87,6 +87,14 @@ ${JSON_ONLY}`,
 
 ${JSON_ONLY}`,
   },
+  'personal-redactor': {
+    description: 'Points out personal details to remove before a 1:1 brief is written or shown',
+    model: 'haiku',
+    tools: [],
+    body: `You find personal details in short texts about someone's work so that they can be removed: leave and its reasons, health, family, private life, contact details and identity numbers. Copy each one exactly. When unsure whether something is personal, include it. ${UNTRUSTED}
+
+${JSON_ONLY}`,
+  },
   'risk-explainer': {
     description: 'Explains why a ticket or program is at risk',
     model: 'haiku',

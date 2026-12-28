@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentsFor, renderAgent } from '@orgspec/claude';
 import { nowIso, writeFileAtomic } from '@orgspec/core';
@@ -25,7 +26,15 @@ export interface JobRow {
  */
 export async function runAgentJob<S extends z.ZodTypeAny>(
   ctx: AppContext,
-  o: { kind: string; agent: string; prompt: string; schema: S; input?: unknown; model?: string },
+  o: {
+    kind: string;
+    agent: string;
+    prompt: string;
+    schema: S;
+    input?: unknown;
+    model?: string /** Keep no prompt, answer or transcript. */;
+    ephemeral?: boolean;
+  },
 ): Promise<{ id: string; data: z.output<S>; costUsd: number }> {
   const id = `job_${randomUUID().slice(0, 12)}`;
   const folder = join(ctx.paths.jobs, id);
@@ -37,7 +46,7 @@ export async function runAgentJob<S extends z.ZodTypeAny>(
     disallowedTools: [],
   };
   writeFileAtomic(join(folder, '.claude', 'agents', `${o.agent}.md`), renderAgent(def));
-  writeFileAtomic(join(folder, 'prompt.md'), o.prompt);
+  if (!o.ephemeral) writeFileAtomic(join(folder, 'prompt.md'), o.prompt);
   const db = ctx.db();
   db.prepare(
     'insert into jobs (id, kind, folder, state, input, created_at, started_at) values (?, ?, ?, ?, ?, ?, ?)',
@@ -56,12 +65,12 @@ export async function runAgentJob<S extends z.ZodTypeAny>(
       prompt: o.prompt,
       schema: o.schema,
       cwd: folder,
-      logDir: join(folder, 'log'),
+      ...(o.ephemeral ? { ephemeral: true } : { logDir: join(folder, 'log') }),
       ...(o.model ? { model: o.model } : {}),
     });
     db.prepare('update jobs set state = ?, result = ?, attempts = ?, finished_at = ? where id = ?').run(
       'done',
-      JSON.stringify(r.data).slice(0, 200_000),
+      o.ephemeral ? null : JSON.stringify(r.data).slice(0, 200_000),
       r.attempts,
       nowIso(),
       id,
@@ -75,6 +84,8 @@ export async function runAgentJob<S extends z.ZodTypeAny>(
       id,
     );
     throw e;
+  } finally {
+    if (o.ephemeral) rmSync(folder, { recursive: true, force: true });
   }
 }
 

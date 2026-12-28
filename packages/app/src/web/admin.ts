@@ -20,6 +20,7 @@ import {
   syncStat,
 } from '../admin-ops.js';
 import type { AppContext } from '../context.js';
+import { adminDenied } from '../process-owner.js';
 import { Scheduler } from '../scheduler.js';
 import { syncJobs } from '../sync.js';
 import { ago, button, card, day, esc, heading, layout, pill, table } from './ui.js';
@@ -49,6 +50,18 @@ const SOURCE_LABELS: Record<string, [string, string]> = {
 export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext) {
   const html = (reply: FastifyReply, path: string, title: string, body: string) =>
     reply.type('text/html').send(layout(ctx, path, title, body, { admin: true }));
+
+  app.addHook('preHandler', async (req, reply) => {
+    const route = req.routeOptions.url ?? '';
+    if (!/^(\/api)?\/admin(\/|$)/.test(route)) return;
+    const denied = await adminDenied(ctx);
+    if (!denied) return;
+    reply.code(403);
+    if (route.startsWith('/api')) return reply.send({ message: denied });
+    return reply
+      .type('text/html')
+      .send(layout(ctx, '/workspace', 'Admin mode', `${heading('Admin mode')}<p class="note bad">${esc(denied)}</p>`));
+  });
 
   // ---- APIs ----
   app.post('/api/admin/compile', async (req: FastifyRequest<{ Body: { changedOnly?: boolean } }>) =>

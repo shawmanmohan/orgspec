@@ -27,6 +27,8 @@ export interface JobSpec<S extends z.ZodTypeAny> {
   timeoutMs?: number;
   /** Where to keep the raw transcript of each attempt (for the job log and debugging). */
   logDir?: string;
+  /** Tell Claude Code not to save the session on disk. */
+  ephemeral?: boolean;
 }
 
 export interface JobResult<T> {
@@ -64,6 +66,7 @@ export function claudeJobs(runner: CommandRunner = runCommand, bin = CLAUDE_BIN)
         const args = ['-p', '--agent', spec.agent, '--output-format', 'json'];
         if (spec.model) args.push('--model', spec.model);
         if (spec.maxTurns) args.push('--max-turns', String(spec.maxTurns));
+        if (spec.ephemeral) args.push('--no-session-persistence');
         const res = await runner(bin, args, {
           cwd: spec.cwd,
           input: prompt,
