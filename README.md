@@ -19,6 +19,7 @@ OrgSpec is one Node application that runs only on each person's machine. There i
 
 - [How it works](#how-it-works)
 - [Install](#install)
+- [Run it in Docker](#run-it-in-docker)
 - [Quick start](#quick-start)
 - [Try it without real systems](#try-it-without-real-systems)
 - [Concepts](#concepts)
@@ -86,6 +87,51 @@ orgspec --version
 | macOS or Linux | — | The OS keychain holds the local data key (macOS Keychain or libsecret) |
 
 A single-file executable is also available. It bundles Node, so it needs nothing else installed. Build it with `pnpm package` (see [Developing OrgSpec](#developing-orgspec)).
+
+---
+
+## Run it in Docker
+
+You can run OrgSpec in a container on your own machine instead of installing it. You need Docker with Compose, for example Docker Desktop, and a checkout of this repository:
+
+```bash
+./docker/start.sh
+```
+
+This builds the image, starts the local service and opens the dashboard. Use the same command after an update. Add `--demo` to start a separate copy filled with the [made-up workplace](#try-it-without-real-systems), on port 47330:
+
+```bash
+./docker/start.sh --demo
+```
+
+The container has its own `claude` and `gh`, with their own sign-ins. Sign in to each once, then run any `orgspec` command the same way:
+
+```bash
+docker compose -p orgspec exec orgspec claude
+```
+
+```bash
+docker compose -p orgspec exec orgspec orgspec github login
+```
+
+```bash
+docker compose -p orgspec exec orgspec orgspec setup --config acme/orgspec-config --email you@acme.io
+```
+
+For the demo, use `-p orgspec-demo` in place of `-p orgspec`.
+
+**What differs from a normal install**
+
+- **Access:** the ports are published to `127.0.0.1` only, and the dashboard still needs its login link. `docker compose -p orgspec exec orgspec orgspec-login-url` prints the link again.
+- **Secrets:** a container has no OS keychain. The data key and MCP sign-ins are kept in a file that only the container's user can read, in the same Docker volume as the encrypted database. Anyone who can use Docker on your machine can read them, so prefer a normal install for sensitive 1:1 notes.
+- **Repositories:** clone them inside the container, under `/home/orgspec`, then run `orgspec settings repo add`. The container can't see your own checkouts or your existing OrgSpec data.
+- **Terminal windows:** the container can't open one. After you choose to open a session, run `docker compose -p orgspec exec orgspec orgspec-terminal` to enter it.
+- **Desktop notifications:** not available. Reminders still show in the dashboard, and in Slack when it is connected.
+- **Starting at login:** `orgspec service install` doesn't apply. The container restarts with Docker until you stop it.
+
+If OrgSpec already runs on this machine, its ports are taken. Set other ones: `ORGSPEC_PORT=47340 ORGSPEC_OAUTH_PORT=47339 ./docker/start.sh`. Signing in to an MCP server with `orgspec connect` only works on the default sign-in port, 47319.
+
+`docker compose -p orgspec stop` stops it and keeps your data. `docker compose -p orgspec down --volumes` also deletes the data and sign-ins in the container.
 
 ---
 
@@ -407,7 +453,7 @@ OrgSpec reads CI results back through the CI system's MCP server. Those results 
 | What | Where |
 | --- | --- |
 | Settings, caches, audit, private database | `~/Library/Application Support/OrgSpec` on macOS, `$XDG_DATA_HOME/orgspec` (default `~/.local/share/orgspec`) on Linux, or `$ORGSPEC_HOME` if set |
-| Data key | OS keychain. `ORGSPEC_KEYSTORE=file` keeps it in a file instead, for tests and demos only |
+| Data key | OS keychain. `ORGSPEC_KEYSTORE=file` keeps it in a file instead, for tests, demos and [Docker](#run-it-in-docker) |
 | Ticket packets | `~/orgspec-tickets/<KEY>/` |
 | Organisation config | Your clone of `orgspec-config` |
 | Gate status | Jira fields |
