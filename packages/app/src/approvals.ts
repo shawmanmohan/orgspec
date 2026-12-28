@@ -147,6 +147,8 @@ export async function verifyApprovals(
 export const RolesSchema = z.object({
   roles: z.record(z.string(), z.array(z.string())).default({}),
   teams: z.record(z.string(), z.array(z.string())).default({}),
+  /** GitHub team (`org/team`) that may use admin mode. `*` means everyone, for demos only. */
+  processOwnerTeam: z.string().optional(),
 });
 export type Roles = z.infer<typeof RolesSchema>;
 

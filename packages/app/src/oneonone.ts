@@ -7,6 +7,7 @@ import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { promptWith, runAgentJob } from './jobs.js';
+import { isRedactedAway, REMOVED, redactTexts } from './redact.js';
 import { remind } from './reminders.js';
 
 /** `orgspec-config/people.yaml`: identities across tools, keyed by work email. */
@@ -354,10 +355,52 @@ export function groundBrief(b: Brief, sources: readonly string[]): { brief: Brie
   };
 }
 
+/** Redacts a set of texts in one go and returns a lookup from each original to its clean version. */
+async function redactor(ctx: AppContext, texts: readonly string[]): Promise<(text: string) => string> {
+  const unique = [...new Set(texts)];
+  const done = await redactTexts(ctx, unique);
+  const map = new Map(unique.map((t, i) => [t, done[i] ?? REMOVED]));
+  return (t) => map.get(t) ?? REMOVED;
+}
+
+/** The second redaction, on what the brief writer wrote. Items with nothing left are dropped. */
+async function redactBrief(ctx: AppContext, b: Brief): Promise<Brief> {
+  const f = b.feedback;
+  const clean = await redactor(ctx, [
+    b.workSince,
+    ...[...b.strengths, ...b.growth].map((s) => s.text),
+    ...b.goals.flatMap((g) => [g.goal, g.progress]),
+    ...(f ? [f.situation, f.behaviour, f.impact, f.ask] : []),
+    ...b.questions,
+  ]);
+  const items = (list: Brief['strengths']) =>
+    list.map((s) => ({ ...s, text: clean(s.text) })).filter((s) => !isRedactedAway(s.text));
+  return {
+    workSince: clean(b.workSince),
+    strengths: items(b.strengths),
+    growth: items(b.growth),
+    goals: b.goals
+      .map((g) => ({ goal: clean(g.goal), progress: clean(g.progress) }))
+      .filter((g) => !isRedactedAway(g.goal)),
+    questions: b.questions.map(clean).filter((q) => !isRedactedAway(q)),
+    ...(f
+      ? {
+          feedback: {
+            situation: clean(f.situation),
+            behaviour: clean(f.behaviour),
+            impact: clean(f.impact),
+            ask: clean(f.ask),
+          },
+        }
+      : {}),
+  };
+}
+
 /**
  * Prepares a 1:1 brief from work signals only: Jira, pull requests, the shared page (agenda, goals,
  * the report's own context) and open agreed actions. A preparation aid, never an evaluation; every
- * strength or growth area cites its source, and the brief is stored encrypted on this machine.
+ * strength or growth area cites its source. Personal matters are removed from the signals and again from
+ * the result, and the brief is stored encrypted on this machine.
  */
 export async function prepareBrief(
   ctx: AppContext,
@@ -373,34 +416,51 @@ export async function prepareBrief(
       limit: 30,
     })
     .catch(() => []);
+  const prs = report.github
+    ? (
+        await Promise.all(
+          ctx.settings.repos.map((r) =>
+            ctx.gh.prList(r.slug, { author: report.github, state: 'all', limit: 10 }).catch(() => []),
+          ),
+        )
+      ).flat()
+    : [];
+  const page = await sharedPage(ctx, report);
+  const actions = await listActions(ctx, report.email);
+  const talk = await discussionEvidence(ctx, report.email, since).catch(() => []);
+
+  // Everything a person typed is redacted before the brief writer sees it; keys and statuses are not text.
+  const clean = await redactor(ctx, [
+    ...issues.map((i) => i.summary),
+    ...prs.map((p) => p.title),
+    ...(page ? [...page.agenda, ...page.goals, ...page.context] : []),
+    ...actions.map((a) => a.text),
+    ...talk.map((t) => t.text),
+  ]);
+  const bullets = (items: string[]) => items.map((t) => `- ${clean(t)}`).join('\n') || '- none';
+
   sources.push(...issues.map((i) => i.key));
   signals.jira =
-    issues.map((i) => `${i.key} [${i.status}] ${i.summary} (updated ${i.updated.slice(0, 10)})`).join('\n') || 'none';
+    issues.map((i) => `${i.key} [${i.status}] ${clean(i.summary)} (updated ${i.updated.slice(0, 10)})`).join('\n') ||
+    'none';
   if (report.github) {
-    const prs = (
-      await Promise.all(
-        ctx.settings.repos.map((r) =>
-          ctx.gh.prList(r.slug, { author: report.github, state: 'all', limit: 10 }).catch(() => []),
-        ),
-      )
-    ).flat();
     sources.push(...prs.map((p) => `${p.repo}#${p.number}`));
     signals.pullRequests =
       prs
-        .map((p) => `${p.repo}#${p.number} ${p.title} [${p.state}${p.reviewDecision ? `, ${p.reviewDecision}` : ''}]`)
+        .map(
+          (p) =>
+            `${p.repo}#${p.number} ${clean(p.title)} [${p.state}${p.reviewDecision ? `, ${p.reviewDecision}` : ''}]`,
+        )
         .join('\n') || 'none';
   }
-  const page = await sharedPage(ctx, report);
   if (page) {
     sources.push('agenda', 'goals', 'context');
-    signals.sharedPage = `Agenda:\n${page.agenda.map((a) => `- ${a}`).join('\n') || '- none'}\n\nGoals:\n${page.goals.map((g) => `- ${g}`).join('\n') || '- none'}\n\nContext from ${report.name}:\n${page.context.join('\n') || 'none'}`;
+    signals.sharedPage = `Agenda:\n${bullets(page.agenda)}\n\nGoals:\n${bullets(page.goals)}\n\nContext from ${report.name}:\n${bullets(page.context)}`;
   }
-  const actions = await listActions(ctx, report.email);
-  if (actions.length) signals.openActions = actions.map((a) => `- (${a.owner}) ${a.text}`).join('\n');
-  const talk = await discussionEvidence(ctx, report.email, since).catch(() => []);
+  if (actions.length) signals.openActions = actions.map((a) => `- (${a.owner}) ${clean(a.text)}`).join('\n');
   if (talk.length) {
     sources.push(...talk.map((t) => `#${t.channel}`));
-    signals.discussions = talk.map((t) => `#${t.channel} ${t.ts}: ${t.text}`).join('\n');
+    signals.discussions = talk.map((t) => `#${t.channel} ${t.ts}: ${clean(t.text)}`).join('\n');
   }
   const careerId = loadPeople(ctx.configDir).oneOnOne.careerPageId;
   let career: string | undefined;
@@ -427,8 +487,12 @@ Every strength and growth area cites one source exactly as it appears in the sig
     ),
     schema: BriefSchema,
     input: { report: report.email, since },
+    // The brief itself is stored encrypted below; the run's own files would be a plain-text copy.
+    ephemeral: true,
   });
-  const { brief, dropped } = groundBrief(job.data, sources);
+  const grounded = groundBrief(job.data, sources);
+  const dropped = grounded.dropped;
+  const brief = await redactBrief(ctx, grounded.brief);
   const stored: StoredBrief = {
     ...brief,
     id: `brf_${randomUUID().slice(0, 10)}`,

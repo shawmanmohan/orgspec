@@ -3,6 +3,7 @@ import { DEFAULT_SYNC, openJson } from '@orgspec/core';
 import { pendingActions } from '@orgspec/gateway';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppContext } from '../context.js';
+import { adminDenied } from '../process-owner.js';
 import { executePending } from '../risk.js';
 import { zenEndsAt } from '../zen.js';
 import { button, card, esc, heading, layout, personaNav, pill, table } from './ui.js';
@@ -77,7 +78,7 @@ export function registerShellRoutes(app: FastifyInstance, ctx: AppContext, deps:
       (ctx.db().prepare("select value from kv where key = 'personas:eligible'").get() as { value?: string } | undefined)
         ?.value ?? 'null',
     ) as string[] | null;
-    const [cv, cs] = await Promise.all([claude(), conns()]);
+    const [cv, cs, denied] = await Promise.all([claude(), conns(), adminDenied(ctx)]);
     const cards = (cfg?.personas ?? []).map((p) => {
       const current = p.metadata.id === ctx.settings.persona;
       const allowed = !p.spec.eligibility.teams.length || !eligible || eligible.includes(p.metadata.id);
@@ -99,7 +100,7 @@ ${card(
   `<ul class="clean"><li>${pill('Local service running', 'ok')} on this machine only · tickets in <code>${esc(ctx.workRoot)}</code></li>
 <li>${pill(`Claude Code ${cv.version ?? '?'}`, cv.ok ? 'ok' : 'bad')} ${esc(cv.ok ? `at or above ${MIN_CLAUDE_VERSION}` : cv.message)}</li>
 <li>${slack ? (slack.ok ? pill('Slack connected', 'ok') : `${pill('Slack not authorised', 'warn')} <code>orgspec connect slack</code> to use the summarizer and task inbox`) : pill('No Slack server configured')}</li>
-<li>Process owner? <a href="/admin/sources">Open admin mode</a> to compile and publish constitution bundles.</li></ul>`,
+${denied ? '' : '<li><a href="/admin/sources">Open admin mode</a> to compile and publish constitution bundles.</li>'}</ul>`,
 )}`;
     return html(reply, '/workspace', 'Choose your workspace', body);
   });

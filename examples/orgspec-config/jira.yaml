@@ -1,10 +1,12 @@
 # Jira fields OrgSpec keeps current. The gates themselves are your Jira workflow conditions.
+# The CI result has no entry here: your CI writes that field itself.
 gates:
   spec: customfield_10420
   design: customfield_10421
   approvals: customfield_10422
   trace: customfield_10423
-  ci: customfield_10424
   tier: customfield_10425
   change: customfield_10426
+# An agent can start on a ticket in one of these statuses, or on one already in progress.
+readyStatuses: [Ready]
 prdReview: customfield_10430

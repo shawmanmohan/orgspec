@@ -1,5 +1,6 @@
 import { openTerminal } from '@orgspec/claude';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { startBlockers } from '../agent-start.js';
 import type { AppContext } from '../context.js';
 import { addMyAgendaItem, addMyContext, myEvidence } from '../evidence.js';
 import { createPacket, listPackets } from '../packet.js';
@@ -146,7 +147,7 @@ export function registerIcRoutes(app: FastifyInstance, ctx: AppContext) {
       const ci = pr ? runs.find((r) => r.branch === pr.branch) : undefined;
       const packet = packets.find((p) => p.ticket === i.key);
       const session = sessions.find((s) => s.ticket === i.key);
-      const sendable = spec.label === 'Approved' || spec.label.startsWith('Not needed');
+      const sendable = spec.approved;
       const action =
         session?.state === 'needs-input'
           ? button('Connect to agent', 'POST', `/api/agents/${session.id}/attach`)
@@ -201,7 +202,8 @@ ${freshness(ctx, 'From Jira and GitHub', ['jira.active', 'github.prs'])}
     const accounts = await ctx.gh.accounts().catch(() => []);
     const active = accounts.find((a) => a.active);
     const repos = ctx.settings.repos;
-    const sendable = t.spec.label === 'Approved' || t.spec.label.startsWith('Not needed');
+    const blockers = startBlockers(ctx, i, ctx.bundle().bundle?.rules ?? []);
+    const sendable = !blockers.length;
     const specs = specSummary(t.spec);
     const reporter = i.reporter?.name ?? '';
     const body = `<p class="small"><a href="/work">My work</a> / ${esc(key)}</p>
@@ -232,7 +234,7 @@ ${
 <div><span class="k">Repositories</span>${repos.length ? repos.map((r) => `<label class="row"><input type="checkbox" class="repo" value="${esc(r.slug)}" checked> ${esc(r.slug)}</label>`).join('') : '<p class="small bad" style="margin:0">No repositories in Settings.</p>'}</div>
 <div class="small">GitHub account ${active ? `<b>${esc(active.login)}</b> active` : '<span class="bad">none signed in</span>'}${Object.keys(ctx.settings.github.orgAccounts).length ? ` · mapped per organisation, switched automatically: ${ctx.settings.github.autoSwitch ? 'on' : 'off'}` : ''}</div>
 <button ${sendable && repos.length ? '' : 'disabled'} onclick="act(this,'POST','/api/tickets/${esc(key)}/send',()=>({launch:val('launch'),repos:[...document.querySelectorAll('.repo:checked')].map(e=>e.value)}),'/agents')">Send to agent</button>
-${sendable ? '' : '<p class="small muted" style="margin:0">Waiting for the spec to be approved.</p>'}
+${sendable ? '' : `<p class="small muted" style="margin:0">Not yet: ${esc(blockers.join('; '))}.</p>`}
 <p class="small muted" style="margin:0">Prefer a terminal? Run <code>orgspec packet ${esc(key)}</code>.</p></section>
 </div></div>`;
     return html(reply, `/ticket/${key}`, `Ticket ${key}`, body, '/work');

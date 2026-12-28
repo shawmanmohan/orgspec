@@ -113,6 +113,8 @@ const runner: CommandRunner = async (cmd, args, opts) => {
         stderr: '',
       };
     }
+    if (args[1] === 'orgs/acme/teams/process-owners/members')
+      return { code: 0, stdout: JSON.stringify([{ login: 'alice' }]), stderr: '' };
     return { code: 0, stdout: '[]', stderr: '' };
   }
   return runCommand(cmd, args, opts);
@@ -240,6 +242,9 @@ describe('orgspec end to end', () => {
     const a = await orgspec(wt, 'approve', id, 'proposal.md');
     expect(a.out).toContain('"approver": "alice"');
 
+    // admin mode is closed until the org names its process-owner team
+    expect((await orgspec(home, 'admin', 'compile')).out).toContain('processOwnerTeam');
+    put(config, 'roles.yaml', 'processOwnerTeam: acme/process-owners\n');
     const compiled = await orgspec(home, 'admin', 'compile');
     expect(compiled.code).toBe(0);
     expect(compiled.json().diffs[0]).toMatchObject({ persona: 'engineer', from: '1.0.0', to: '1.0.1' });

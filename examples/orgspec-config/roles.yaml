@@ -4,3 +4,5 @@ roles:
   security: [dave]
 teams:
   payments: [alice, bob]
+# Members of this GitHub team can use admin mode.
+processOwnerTeam: acme/process-owners

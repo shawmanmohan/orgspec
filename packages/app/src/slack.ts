@@ -6,6 +6,7 @@ import type { AppContext } from './context.js';
 import { overlap, searchDecisions } from './decisions.js';
 import { promptWith, runAgentJob } from './jobs.js';
 import { slackName } from './oneonone.js';
+import { redactIdentifiers } from './redact.js';
 import { remind } from './reminders.js';
 
 export const WINDOWS = { '24h': 1, '7d': 7, '30d': 30 } as const;
@@ -102,7 +103,7 @@ A decision is only something people explicitly agreed; name who agreed. Say "own
               channel: m.channel,
               ts: m.ts,
               from: m.user && m.user === me ? 'ME' : slackName(ctx, m.user ?? ''),
-              text: m.text,
+              text: redactIdentifiers(m.text),
             }),
           )
           .join('\n'),

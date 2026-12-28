@@ -80,6 +80,8 @@ export const schemaForType = (type?: string) => SCHEMA_FOR_TYPE[(type ?? 'story'
 export interface SpecState {
   label: string;
   kind: '' | 'ok' | 'warn' | 'bad' | 'info';
+  /** Approved, or the ticket type needs no spec: an agent may start. */
+  approved: boolean;
   changeId?: string;
   tier?: Tier;
   ws?: Workspace;
@@ -102,13 +104,15 @@ export function specState(ctx: AppContext, key: string, type: string | undefined
         .map((r) => (r.check?.kind === 'approval' ? r.check.count : 1)),
     );
     const base = { changeId: id, ws, ...(tier ? { tier } : {}) };
-    if (!st?.planningComplete) return { ...base, label: `Drafting · next ${st?.next ?? 'artifact'}`, kind: 'warn' };
-    if (current.length >= needed) return { ...base, label: 'Approved', kind: 'ok' };
-    return { ...base, label: `In review · ${current.length} of ${needed} approvals`, kind: 'info' };
+    if (!st?.planningComplete)
+      return { ...base, label: `Drafting · next ${st?.next ?? 'artifact'}`, kind: 'warn', approved: false };
+    if (current.length >= needed) return { ...base, label: 'Approved', kind: 'ok', approved: true };
+    return { ...base, label: `In review · ${current.length} of ${needed} approvals`, kind: 'info', approved: false };
   }
   const schema = schemaForType(type);
-  if (schema !== 'feature') return { label: `Not needed (${(type ?? schema).toLowerCase()})`, kind: '' };
-  return { label: 'No spec yet', kind: 'warn' };
+  if (schema !== 'feature')
+    return { label: `Not needed (${(type ?? schema).toLowerCase()})`, kind: '', approved: true };
+  return { label: 'No spec yet', kind: 'warn', approved: false };
 }
 
 export interface AgentSession {

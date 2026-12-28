@@ -38,6 +38,7 @@ import {
   readDaemonInfo,
   renderManagedSettings,
   renderVerificationMd,
+  requireProcessOwner,
   reviewDesign,
   reviewPrd,
   rolesDirectory,
@@ -1117,6 +1118,10 @@ export function registerAppCommands(program: Command, h: CommandHelpers): void {
 
   // ---------- admin ----------
   const admin = program.command('admin').description('constitution and org configuration (process owners)');
+  // check and eval only read the checkout, and orgspec-config's own CI runs them without a person.
+  admin.hook('preAction', async (_admin, cmd) => {
+    if (!['check', 'eval'].includes(cmd.name())) await requireProcessOwner(ctx());
+  });
   admin.command('check').action(() => {
     const d = adminCheck(ctx());
     emit({}, () => (d.length ? '' : 'orgspec-config is valid.'), d);

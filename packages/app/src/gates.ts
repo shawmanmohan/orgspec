@@ -1,13 +1,15 @@
 import { join } from 'node:path';
 import { exists, nowIso, readText } from '@orgspec/core';
-import type { CiRun } from '@orgspec/integrations';
 import { changeStatus, hasErrors, loadChange, traceChange, validateChange, type Workspace } from '@orgspec/spec-engine';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { artifactHashes, readApprovals } from './approvals.js';
 import type { AppContext } from './context.js';
 
-/** `orgspec-config/jira.yaml`: which Jira fields hold OrgSpec's gate values. The gates themselves live in Jira workflows. */
+/**
+ * `orgspec-config/jira.yaml`: which Jira fields hold OrgSpec's gate values. The gates themselves live
+ * in Jira workflows. There is no field for the CI result: your CI writes that one, so a laptop can't fake it.
+ */
 export const JiraConfigSchema = z.object({
   gates: z
     .object({
@@ -15,11 +17,12 @@ export const JiraConfigSchema = z.object({
       design: z.string().optional(),
       approvals: z.string().optional(),
       trace: z.string().optional(),
-      ci: z.string().optional(),
       tier: z.string().optional(),
       change: z.string().optional(),
     })
     .default({}),
+  /** Statuses an agent may start from, besides tickets already in progress. */
+  readyStatuses: z.array(z.string()).min(1).default(['Ready', 'Ready for development', 'Selected for development']),
   /** Field holding the PRD review result for PM tickets. */
   prdReview: z.string().optional(),
   storyPoints: z.string().optional(),
@@ -39,13 +42,12 @@ export interface GateValues {
   design: 'approved' | 'pending' | 'not-required';
   approvals: string;
   trace: string;
-  ci: 'passed' | 'failed' | 'running' | 'none';
   tier: string;
   change: string;
 }
 
-/** Computes a change's gate values from the repo and the latest CI run. */
-export function computeGates(ws: Workspace, changeId: string, ci?: CiRun): GateValues {
+/** Computes a change's gate values from the repo. */
+export function computeGates(ws: Workspace, changeId: string): GateValues {
   const { change, diagnostics } = validateChange(ws, changeId);
   const st = changeStatus(change);
   const hashes = artifactHashes(change);
@@ -60,7 +62,6 @@ export function computeGates(ws: Workspace, changeId: string, ci?: CiRun): GateV
     design: !designRequired ? 'not-required' : current.some((e) => e.artifact === 'design.md') ? 'approved' : 'pending',
     approvals: current.map((e) => `${e.artifact}:${e.approver}`).join(', ') || 'none',
     trace: trace.length ? `${cited}/${trace.length}` : 'n/a',
-    ci: !ci ? 'none' : ci.state === 'passed' ? 'passed' : ci.state === 'failed' ? 'failed' : 'running',
     tier: change.meta?.tier ?? 'unknown',
     change: changeId,
   };
@@ -90,15 +91,7 @@ export async function syncGates(
     for (const id of r.changes) {
       const jira = loadChange(r.ws, id).meta?.jira;
       if (!jira) continue;
-      const run = db
-        .prepare(
-          'select status, conclusion from cache_ci_runs where repo = ? and branch = ? order by source_updated_at desc limit 1',
-        )
-        .get(r.slug, jira.toLowerCase()) as { status: string; conclusion: string | null } | undefined;
-      const ci = run
-        ? ({ id: '', repo: r.slug, state: (run.conclusion ?? run.status) as CiRun['state'], steps: [] } satisfies CiRun)
-        : undefined;
-      const fields = gateFields(cfg, computeGates(r.ws, id, ci));
+      const fields = gateFields(cfg, computeGates(r.ws, id));
       const key = `gates:${jira}`;
       const prev = (db.prepare('select value from kv where key = ?').get(key) as { value: string } | undefined)?.value;
       const next = JSON.stringify(fields);
